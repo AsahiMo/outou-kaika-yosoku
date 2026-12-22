@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: update-climatology
@@ -34,6 +35,8 @@ jobs:
           cp data/history/*.json frontend/data/history/
 
       - name: Commit and push if changed
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -43,4 +46,6 @@ jobs:
           else
             git commit -m "気候値(平年値)を更新 ($(date -u +%Y-%m-%d))"
             git push
+            # GITHUB_TOKENによるpushではPagesの公開ワークフローが自動起動しないため、明示的に起動する
+            gh workflow run pages.yml --ref main
           fi
