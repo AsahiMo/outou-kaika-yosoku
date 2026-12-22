@@ -13,60 +13,27 @@
 //   -5℃〜+5℃の範囲を0.5℃刻みで網羅的に計算し、その年の気象がどちらに
 //   振れても対応できるよう、結果を幅（レンジ）として示す。
 
-import { WORKER_BASE } from "./config.js";
-import { chillUnit, dt as growthDt } from "./flowering-model.mjs";
-import { seasonDayCount, todayYmdJst, addDaysYmd } from "./season-calendar.mjs";
-
-const SEASON_DAYS = 273; // 9/1 〜 翌5/31相当
-const HOURS_PER_DAY = 24;
-const TOTAL_HOURS = SEASON_DAYS * HOURS_PER_DAY; // 6552
+import { todayYmdJst, addDaysYmd } from "./season-calendar.mjs";
+import {
+  SEASON_DAYS,
+  el,
+  loadCultivarParams,
+  loadClimatology,
+  fetchActualTemperature,
+  actualToIndexMap,
+  climatologyToArray,
+  accumulate,
+  indexToDate,
+  formatDate,
+  renderDateCell,
+  CULTIVAR_COLORS,
+  populateStationSelect,
+  defaultCalcYear,
+} from "./shared.js";
 
 const ALPHA_MIN = -5;
 const ALPHA_MAX = 5;
 const ALPHA_STEP = 0.5;
-
-const el = (id) => document.getElementById(id);
-
-let targetStations = null; // Map<stid, {name, ...}>
-let cultivarParams = null; // {品種名: {tu,td,m,cur,d,gdhStart,gdhFull}}
-const climatologyCache = new Map(); // stid -> climatology JSON
-
-// ---------------------------------------------------------------------------
-// データ読み込み
-// ---------------------------------------------------------------------------
-
-async function loadTargetStations() {
-  if (targetStations) return targetStations;
-  const res = await fetch("data/target-stations.json");
-  const data = await res.json();
-  targetStations = new Map(Object.entries(data.stations));
-  return targetStations;
-}
-
-async function loadCultivarParams() {
-  if (cultivarParams) return cultivarParams;
-  const res = await fetch("data/cultivar-params.json");
-  const data = await res.json();
-  cultivarParams = data.cultivars;
-  return cultivarParams;
-}
-
-async function loadClimatology(stid) {
-  if (climatologyCache.has(stid)) return climatologyCache.get(stid);
-  const res = await fetch(`data/climatology/${stid}.json`);
-  if (!res.ok) throw new Error(`気候値データが見つかりません: ${stid}`);
-  const data = await res.json();
-  climatologyCache.set(stid, data);
-  return data;
-}
-
-async function fetchActualTemperature(stid, fromYmd, toYmd) {
-  const url = `${WORKER_BASE}/api/temperature?station=${encodeURIComponent(stid)}&from=${fromYmd}&to=${toYmd}`;
-  const res = await fetch(url);
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || "気温データの取得に失敗しました");
-  return data.hourly; // [{year,month,day,hour,temperature}]
-}
 
 // ---------------------------------------------------------------------------
 // 予測本体
@@ -105,44 +72,18 @@ async function predictFloweringRange(stid, calcYear, { lastActualYmd = null } = 
 
   const [climatology, params] = await Promise.all([loadClimatology(stid), loadCultivarParams()]);
 
-  const actualByIndex = new Map();
+  let actualByIndex = new Map();
   if (fromYmd <= toYmd) {
-    const hourly = await fetchActualTemperature(stid, fromYmd, toYmd);
-    for (const rec of hourly) {
-      if (rec.temperature === null) continue;
-      const dayCount = seasonDayCount(seasonStartYear, rec.year, rec.month, rec.day);
-      if (dayCount < 1 || dayCount > SEASON_DAYS) continue;
-      const idx = (dayCount - 1) * HOURS_PER_DAY + (rec.hour - 1);
-      actualByIndex.set(idx, rec.temperature);
-    }
+    actualByIndex = actualToIndexMap(await fetchActualTemperature(stid, fromYmd, toYmd), seasonStartYear);
   }
 
   const lastObservedIndex = actualByIndex.size > 0 ? Math.max(...actualByIndex.keys()) : -1;
   const futureStartIndex = lastObservedIndex + 1;
 
-  const climByIndex = new Map();
-  for (const day of climatology.days) {
-    if (day.day > SEASON_DAYS) continue;
-    for (const h of day.hours) {
-      const idx = (day.day - 1) * HOURS_PER_DAY + (h.hour - 1);
-      climByIndex.set(idx, h.normal);
-    }
-  }
-
   // baseTemps: alphaを含まない基準気温（未来分もここでは平年値そのまま）。
   // alphaは accumulate() 内で futureStartIndex 以降にだけ加える。
-  const baseTemps = new Array(TOTAL_HOURS);
-  for (let idx = 0; idx < TOTAL_HOURS; idx++) {
-    if (actualByIndex.has(idx)) {
-      baseTemps[idx] = actualByIndex.get(idx);
-      continue;
-    }
-    const normal = climByIndex.get(idx);
-    if (normal === null || normal === undefined) {
-      throw new Error(`気候値が見つかりません: ${stid} idx=${idx}`);
-    }
-    baseTemps[idx] = normal;
-  }
+  const normals = climatologyToArray(climatology, stid);
+  const baseTemps = normals.map((normal, idx) => (actualByIndex.has(idx) ? actualByIndex.get(idx) : normal));
 
   const sweep = alphaSweep();
   const sweepResults = {}; // { 品種名: [{alpha, bloomStartIndex, fullBloomIndex}, ...] }
@@ -163,41 +104,6 @@ async function predictFloweringRange(stid, calcYear, { lastActualYmd = null } = 
     sweep,
     sweepResults,
   };
-}
-
-function accumulate(baseTemps, futureStartIndex, alpha, params) {
-  let chill = 0;
-  let growth = 0;
-  let startIndex = null;
-  let fullIndex = null;
-
-  for (let idx = 0; idx < baseTemps.length; idx++) {
-    const te = idx >= futureStartIndex ? baseTemps[idx] + alpha : baseTemps[idx];
-
-    chill += chillUnit(te, params.tu, params.td, params.m);
-    if (chill < 0) chill = 0;
-
-    growth += growthDt(te, chill, params.cur, params.d);
-
-    if (startIndex === null && growth > params.gdhStart) startIndex = idx;
-    if (fullIndex === null && growth > params.gdhFull) fullIndex = idx;
-  }
-
-  return {
-    bloomStartIndex: startIndex,
-    fullBloomIndex: fullIndex,
-    finalChillUnit: chill,
-    finalGrowth: growth,
-  };
-}
-
-function indexToDate(seasonStartYear, idx) {
-  const ms = Date.UTC(seasonStartYear, 8, 1) + (idx + 1) * 3600 * 1000;
-  return new Date(ms);
-}
-
-function formatDate(date) {
-  return new Intl.DateTimeFormat("ja-JP", { month: "long", day: "numeric" }).format(date);
 }
 
 // 表の各セル用に、平年値どおり(alpha=0)の日付を主表示、
@@ -230,51 +136,6 @@ function indexRange(sweepResults, key) {
 // ---------------------------------------------------------------------------
 // UI
 // ---------------------------------------------------------------------------
-
-function renderDateCell({ primary, range }) {
-  const td = document.createElement("td");
-  td.className = "date-cell";
-
-  const primaryEl = document.createElement("div");
-  primaryEl.className = "date-primary";
-  primaryEl.textContent = primary;
-  td.appendChild(primaryEl);
-
-  if (range) {
-    const rangeEl = document.createElement("div");
-    rangeEl.className = "date-range";
-    rangeEl.textContent = range;
-    td.appendChild(rangeEl);
-  }
-
-  return td;
-}
-
-const CULTIVAR_COLORS = {
-  佐藤錦: "var(--series-1, #d9534f)",
-  紅秀峰: "var(--series-2, #337ab7)",
-};
-
-async function populateStationSelect() {
-  const stations = await loadTargetStations();
-  const select = el("station-select");
-  select.innerHTML = "";
-  for (const [stid, st] of stations) {
-    const opt = document.createElement("option");
-    opt.value = stid;
-    opt.textContent = st.name;
-    select.appendChild(opt);
-  }
-}
-
-function defaultCalcYear() {
-  // 9月以降ならその翌年の開花、9月より前なら今年の開花を既定値にする
-  const now = new Date();
-  const jst = new Date(now.getTime() + 9 * 3600 * 1000);
-  const y = jst.getUTCFullYear();
-  const m = jst.getUTCMonth() + 1;
-  return m >= 9 ? y + 1 : y;
-}
 
 // 開花予測年は直近10年程度(既定年を含めて新しい順)から選択する形にする
 function populateCalcYearSelect() {

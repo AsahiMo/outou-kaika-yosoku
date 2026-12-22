@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>おうとう開花予測（予報＋過去10年）</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>おうとう開花予測</h1>
+    <nav class="page-nav">
+      <a href="index.html">平年値で予測</a>
+      <a href="forecast.html" aria-current="page">予報＋過去10年で予測</a>
+    </nav>
+    <p class="lead">アメダスの実測値に、今後約10日先までの気温予報をつなぎ、それ以降は過去10年それぞれの気温を当てはめて、開花日の中央値と最早〜最遅を求めます。</p>
+  </header>
+
+  <section class="card" id="form-section">
+    <div class="field">
+      <label for="station-select">観測地点</label>
+      <select id="station-select"></select>
+    </div>
+
+    <p id="season-info" class="hint"></p>
+
+    <div class="field field-check">
+      <label>
+        <input type="checkbox" id="bias-correct">
+        予報気温を直近7日のアメダスとの平均差で補正する
+      </label>
+      <p class="hint">予報値は格子点の計算値のため、アメダス地点の実測とずれることがあります。チェックすると、直近7日間の「アメダス − 予報」の平均差を予報分に足してから計算します。</p>
+    </div>
+
+    <button id="predict-btn" type="button">予測する</button>
+    <p id="predict-status" class="status" role="status"></p>
+  </section>
+
+  <section class="card hidden" id="result-section">
+    <h2>予測結果</h2>
+    <p id="result-meta" class="hint"></p>
+    <table>
+      <thead>
+        <tr><th>品種</th><th class="date-cell">開花始</th><th class="date-cell">満開</th></tr>
+      </thead>
+      <tbody id="result-tbody"></tbody>
+    </table>
+    <p class="hint">上段は過去10年の気温を当てはめた結果の中央値、（ ）内は最早〜最遅です。</p>
+
+    <h3>過去年ごとの結果</h3>
+    <div id="strip-chart"></div>
+    <ul id="strip-legend" class="legend"></ul>
+
+    <details class="year-details">
+      <summary>年ごとの結果を表で見る</summary>
+      <table class="year-table">
+        <thead>
+          <tr>
+            <th rowspan="2">当てはめた年</th>
+            <th colspan="2">佐藤錦</th>
+            <th colspan="2">紅秀峰</th>
+          </tr>
+          <tr><th>開花始</th><th>満開</th><th>開花始</th><th>満開</th></tr>
+        </thead>
+        <tbody id="year-tbody"></tbody>
+      </table>
+    </details>
+  </section>
+
+  <footer class="credit">
+    <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>
+    （<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>、気象庁数値予報モデル使用）
+  </footer>
+</main>
+<script type="module" src="forecast.js"></script>
+</body>
+</html>

@@ -32,6 +32,10 @@ const DATA_CLIMATOLOGY_DIR = path.join(__dirname, "..", "data", "climatology");
 const MAX_DAY_COUNT = 366;
 const HOURS = 24;
 
+// 過去年の毎時気温(履歴)として書き出す期間。開花予測で使う9/1起点273日分。
+const HISTORY_DAYS = 273;
+const DATA_HISTORY_DIR = path.join(__dirname, "..", "data", "history");
+
 export async function buildClimatology(stid, { years = 10, endSeasonStartYear, force = false } = {}) {
   const end = endSeasonStartYear ?? defaultEndSeasonStartYear();
   const seasonStartYears = [];
@@ -42,6 +46,7 @@ export async function buildClimatology(stid, { years = 10, endSeasonStartYear, f
   const count = Array.from({ length: MAX_DAY_COUNT + 1 }, () => new Array(HOURS + 1).fill(0));
 
   const seasonsUsed = [];
+  const history = {}; // seasonStartYear -> (0.1℃単位の整数 or null) × (HISTORY_DAYS*24)
   for (const seasonStartYear of seasonStartYears) {
     let result;
     try {
@@ -54,10 +59,16 @@ export async function buildClimatology(stid, { years = 10, endSeasonStartYear, f
       continue;
     }
 
+    const hist = new Array(HISTORY_DAYS * HOURS).fill(null);
+    history[seasonStartYear] = hist;
+
     for (const rec of result.data.records) {
       if (rec.temperature === null) continue;
       const dayCount = seasonDayCount(seasonStartYear, rec.year, rec.month, rec.day);
       if (dayCount < 1 || dayCount > MAX_DAY_COUNT) continue; // 想定外の日付は無視
+      if (dayCount <= HISTORY_DAYS) {
+        hist[(dayCount - 1) * HOURS + (rec.hour - 1)] = Math.round(rec.temperature * 10);
+      }
       sum[dayCount][rec.hour] += rec.temperature;
       count[dayCount][rec.hour] += 1;
     }
@@ -113,6 +124,19 @@ export async function buildClimatology(stid, { years = 10, endSeasonStartYear, f
   const outPath = path.join(DATA_CLIMATOLOGY_DIR, `${stid}.json`);
   await mkdir(DATA_CLIMATOLOGY_DIR, { recursive: true });
   await writeFile(outPath, JSON.stringify(climatology), "utf-8");
+
+  // 過去年ごとの毎時気温(履歴)。「過去N年の気温を未来分に当てはめて開花日を計算する」用。
+  const historyDoc = {
+    stid,
+    seasonDays: HISTORY_DAYS,
+    unit: "0.1℃ (整数、欠測はnull)",
+    indexing: "index = (9/1からの通し日数-1)*24 + (時-1)",
+    seasonStartYears: seasonsUsed,
+    generatedAt: climatology.generatedAt,
+    values: Object.fromEntries(seasonsUsed.map((y) => [y, history[y]])),
+  };
+  await mkdir(DATA_HISTORY_DIR, { recursive: true });
+  await writeFile(path.join(DATA_HISTORY_DIR, `${stid}.json`), JSON.stringify(historyDoc), "utf-8");
 
   return { path: outPath, climatology };
 }

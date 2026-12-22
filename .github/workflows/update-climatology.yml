@@ -28,13 +28,16 @@ jobs:
         run: node scripts/build-all.mjs --years 10
 
       - name: Sync climatology into frontend/data
-        run: cp data/climatology/*.json frontend/data/climatology/
+        run: |
+          cp data/climatology/*.json frontend/data/climatology/
+          mkdir -p frontend/data/history
+          cp data/history/*.json frontend/data/history/
 
       - name: Commit and push if changed
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add data/climatology frontend/data/climatology
+          git add data/climatology frontend/data/climatology data/history frontend/data/history
           if git diff --cached --quiet; then
             echo "No changes to climatology data."
           else

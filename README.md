@@ -12,8 +12,18 @@
 
 * フロントエンド: GitHub Pages（静的サイト、[frontend/](frontend/)）
 * アメダスデータ取得プロキシ: Cloudflare Workers（無料プラン、[src/index.js](src/index.js)）
-* 気候値・地点マスタ・品種パラメータは静的JSONとして`frontend/data/`に同梱
+* 気候値・過去10年の毎時気温・地点マスタ・品種パラメータは静的JSONとして`frontend/data/`に同梱
   （予測計算自体はブラウザ側のJavaScriptで実行、サーバー側での計算処理は不要）
+
+### 2つの予測ページ
+
+* [index.html](frontend/index.html)（平年値で予測）: 実測値の後ろを平年値で補い、
+  平年値からのずれを−5℃〜+5℃で振った幅で結果を示す。開花予測年は過去年も選べる。
+* [forecast.html](frontend/forecast.html)（予報＋過去10年で予測）: 実測値の後ろに
+  [Open-Meteo](https://open-meteo.com/)の気象庁モデル予報（今日から約10日先まで）をつなぎ、
+  それ以降は過去10年それぞれの気温を当てはめて開花日を計算し、中央値と最早〜最遅を示す。
+  今シーズン（前年9/1〜翌5月末）のみ対象。予報はブラウザからOpen-Meteoに直接取得する
+  （非商用の無料枠、CC BY 4.0のため出典表示あり）。
 
 ### デプロイ手順
 

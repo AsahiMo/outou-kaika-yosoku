@@ -185,3 +185,87 @@ h3 {
   border-radius: 3px;
   display: inline-block;
 }
+
+/* ページ切り替え */
+.page-nav {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0 12px;
+  flex-wrap: wrap;
+}
+
+.page-nav a {
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--accent-dark);
+  background: var(--card-bg);
+  text-decoration: none;
+  font-size: 0.9rem;
+}
+
+.page-nav a[aria-current="page"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.field-check label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: normal;
+}
+
+.field-check input {
+  width: auto;
+}
+
+/* 予報ページ: 年ごとの結果 */
+#strip-chart svg {
+  width: 100%;
+  height: auto;
+}
+
+.range-bar {
+  fill: none;
+  stroke-width: 3;
+  opacity: 0.45;
+}
+
+.median-mark {
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.year-details {
+  margin-top: 16px;
+  font-size: 0.9rem;
+}
+
+.year-details summary {
+  cursor: pointer;
+  color: var(--accent-dark);
+}
+
+.year-table th,
+.year-table td {
+  text-align: center;
+  font-size: 0.85rem;
+}
+
+.year-table tr.ref-row td {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.credit {
+  margin: 24px 0 8px;
+  font-size: 0.8rem;
+  color: var(--muted);
+  text-align: center;
+}
+
+.credit a {
+  color: var(--muted);
+}
